@@ -20,7 +20,7 @@
 #import <unistd.h>
 
 NSString * const LCUpdaterSelfUpdateRepoDefaultsKey = @"LCAppUpdaterSelfUpdateRepo";
-NSString * const LCUpdaterSelfUpdateDefaultRepo = @"RainHuih/LCAppUpdater";
+NSString * const LCUpdaterSelfUpdateDefaultRepo = @"hanok111/LCAppUpdater";
 NSString * const LCUpdaterSelfUpdateDidChangeNotification = @"LCUpdaterSelfUpdateDidChange";
 NSString * const LCUpdaterBetaChannelDefaultsKey = @"LCAppUpdaterBetaChannel";
 
