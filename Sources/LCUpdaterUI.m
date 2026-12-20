@@ -21768,20 +21768,71 @@ typedef NS_ENUM(NSInteger, LCUpdaterSourceManageRow) {
     UIViewController *hosting = nil;
     UITabBarController *tabs = nil;
     LCUpdaterHostPageKind page = LCUpdaterCurrentHostPage(&hosting, &tabs);
-    // hanok111 fork: present on transition into the native Sources page
-    // only. While our sheet (or any modal) is up the page reads as Other;
-    // not recording that keeps dismissal from re-presenting in a loop.
-    static LCUpdaterHostPageKind lastObservedPage = LCUpdaterHostPageKindOther;
-    static BOOL hasLastObservedPage = NO;
-    if (page == LCUpdaterHostPageKindSources) {
-        if (hasLastObservedPage && lastObservedPage != LCUpdaterHostPageKindSources) {
-            [self presentManagerOnTab:1];
+    // hanok111 fork: embed the plugin Sources navigation controller directly
+    // in the native Sources page instead of presenting a sheet. Attach to
+    // tabs.view (stable container across tab switches); the -100 bottom
+    // inset leaves the native tab bar and search button uncovered/tappable.
+    static UINavigationController *embeddedSourcesNav = nil;
+    UIViewController *embeddedParent = nil;
+    UIView *embeddedContainer = nil;
+    if (page == LCUpdaterHostPageKindSources && hosting && !LCUpdaterHostModalPresented()) {
+        if (tabs) {
+            embeddedParent = tabs;
+            embeddedContainer = tabs.view;
+        } else if (hosting.tabBarController) {
+            embeddedParent = hosting.tabBarController;
+            embeddedContainer = hosting.tabBarController.view;
+        } else {
+            embeddedParent = hosting;
+            embeddedContainer = hosting.view;
         }
-        lastObservedPage = LCUpdaterHostPageKindSources;
-        hasLastObservedPage = YES;
-    } else if (!LCUpdaterHostModalPresented()) {
-        lastObservedPage = page;
-        hasLastObservedPage = YES;
+    }
+    if (embeddedParent && embeddedContainer) {
+        if (!embeddedSourcesNav) {
+            LCUpdaterBrowseViewController *browse = [[LCUpdaterBrowseViewController alloc] init];
+            [browse loadViewIfNeeded];
+            // Sheet-style close button would dismiss the host tab bar
+            // controller when embedded; remove it.
+            browse.navigationItem.leftBarButtonItem = nil;
+            UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:browse];
+            nav.navigationBar.prefersLargeTitles = YES;
+            nav.view.backgroundColor = [UIColor systemBackgroundColor];
+            nav.view.opaque = YES;
+            embeddedSourcesNav = nav;
+        }
+        if (embeddedSourcesNav.parentViewController != embeddedParent ||
+            embeddedSourcesNav.view.superview != embeddedContainer) {
+            if (embeddedSourcesNav.parentViewController) {
+                [embeddedSourcesNav willMoveToParentViewController:nil];
+                [embeddedSourcesNav.view removeFromSuperview];
+                [embeddedSourcesNav removeFromParentViewController];
+            }
+            [embeddedParent addChildViewController:embeddedSourcesNav];
+            embeddedSourcesNav.view.translatesAutoresizingMaskIntoConstraints = NO;
+            [embeddedContainer addSubview:embeddedSourcesNav.view];
+            [NSLayoutConstraint activateConstraints:@[
+                [embeddedSourcesNav.view.topAnchor constraintEqualToAnchor:embeddedContainer.topAnchor],
+                [embeddedSourcesNav.view.leadingAnchor constraintEqualToAnchor:embeddedContainer.leadingAnchor],
+                [embeddedSourcesNav.view.trailingAnchor constraintEqualToAnchor:embeddedContainer.trailingAnchor],
+                [embeddedSourcesNav.view.bottomAnchor constraintEqualToAnchor:embeddedContainer.bottomAnchor constant:-100.0],
+            ]];
+            [embeddedSourcesNav didMoveToParentViewController:embeddedParent];
+        }
+        if (embeddedContainer.subviews.lastObject != embeddedSourcesNav.view) {
+            [embeddedContainer bringSubviewToFront:embeddedSourcesNav.view];
+        }
+    } else if (embeddedSourcesNav && embeddedSourcesNav.parentViewController) {
+        [embeddedSourcesNav willMoveToParentViewController:nil];
+        [embeddedSourcesNav.view removeFromSuperview];
+        [embeddedSourcesNav removeFromParentViewController];
+    }
+    if (page == LCUpdaterHostPageKindSources) {
+        if (_pill) {
+            _pill.hidden = YES;
+        }
+        _overlayVisible = NO;
+        _overlayHostView = nil;
+        return;
     }
     if (page == LCUpdaterHostPageKindOther || !hosting) {
         if (_pill) {
