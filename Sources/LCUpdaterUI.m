@@ -1666,11 +1666,41 @@ static LCUpdaterHostPageKind LCUpdaterCurrentHostPage(UIViewController * _Nullab
     return kind;
 }
 
-static BOOL LCUpdaterFloatingPageAllows(LCUpdaterHostPageKind page, BOOL sourcesAvailable) {
-    if (!LCUpdaterFloatingButtonEnabled()) {
+// hanok111 fork: no floating pill. Entry is the native Sources tab:
+// entering that page auto-presents the manager (see updateOverlayVisibility).
+static BOOL LCUpdaterHostModalPresented(void) {
+    if (!LCUpdaterIsHostUI()) {
         return NO;
     }
-    return LCUpdaterFloatingPageShouldShow(LCUpdaterFloatingPageModeGet(), page, sourcesAvailable);
+    UIWindowScene *scene = LCUpdaterActiveScene();
+    if (!scene) {
+        return NO;
+    }
+    for (UIWindow *window in scene.windows) {
+        if (window.hidden || !window.rootViewController || window.windowLevel != UIWindowLevelNormal) {
+            continue;
+        }
+        if (LCUpdaterControllerHasPresentedModal(window.rootViewController)) {
+            return YES;
+        }
+        UITabBarController *tabs = LCUpdaterFindHostTabBarController(window.rootViewController);
+        BOOL pushedDetail = NO;
+        UIViewController *hosting = LCUpdaterFindSelectedHostingController(tabs ?: window.rootViewController,
+                                                                          &pushedDetail);
+        if (hosting && LCUpdaterControllerHasPresentedModal(hosting)) {
+            return YES;
+        }
+        if (window.isKeyWindow) {
+            break;
+        }
+    }
+    return NO;
+}
+
+static BOOL LCUpdaterFloatingPageAllows(LCUpdaterHostPageKind page, BOOL sourcesAvailable) {
+    (void)page;
+    (void)sourcesAvailable;
+    return NO;
 }
 
 static NSString *LCUpdaterFloatingPageModeLabel(LCUpdaterFloatingPageMode mode) {
@@ -21738,6 +21768,21 @@ typedef NS_ENUM(NSInteger, LCUpdaterSourceManageRow) {
     UIViewController *hosting = nil;
     UITabBarController *tabs = nil;
     LCUpdaterHostPageKind page = LCUpdaterCurrentHostPage(&hosting, &tabs);
+    // hanok111 fork: present on transition into the native Sources page
+    // only. While our sheet (or any modal) is up the page reads as Other;
+    // not recording that keeps dismissal from re-presenting in a loop.
+    static LCUpdaterHostPageKind lastObservedPage = LCUpdaterHostPageKindOther;
+    static BOOL hasLastObservedPage = NO;
+    if (page == LCUpdaterHostPageKindSources) {
+        if (hasLastObservedPage && lastObservedPage != LCUpdaterHostPageKindSources) {
+            [self presentManagerOnTab:1];
+        }
+        lastObservedPage = LCUpdaterHostPageKindSources;
+        hasLastObservedPage = YES;
+    } else if (!LCUpdaterHostModalPresented()) {
+        lastObservedPage = page;
+        hasLastObservedPage = YES;
+    }
     if (page == LCUpdaterHostPageKindOther || !hosting) {
         if (_pill) {
             _pill.hidden = YES;
@@ -21883,6 +21928,10 @@ typedef NS_ENUM(NSInteger, LCUpdaterSourceManageRow) {
 }
 
 - (void)presentManager {
+    [self presentManagerOnTab:0];
+}
+
+- (void)presentManagerOnTab:(NSInteger)tabIndex {
     // A tap that ends a long-press must not also open the manager.
     if ([NSDate timeIntervalSinceReferenceDate] - _lastPillLongPressTime < 1.0) {
         return;
@@ -21910,6 +21959,9 @@ typedef NS_ENUM(NSInteger, LCUpdaterSourceManageRow) {
     _pill.hidden = YES;
     _overlayVisible = NO;
     UITabBarController *tabs = [self makeTabBar];
+    if (tabIndex >= 0 && (NSUInteger)tabIndex < tabs.viewControllers.count) {
+        tabs.selectedIndex = tabIndex;
+    }
     // 1.5.2: the sheet's grabber sits on the same row as the navigation
     // bar's buttons and overlaps the nav-bar buttons (reported on
     // device 2026-12-01): the nav bar is laid out flush with the sheet's
